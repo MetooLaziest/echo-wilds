@@ -18,12 +18,15 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/classes" "$tmp/assets" "$tmp/dex" "$project/dist"
 
+# Keep the playable game and viewer on the same asset tree. The demo builder
+# replaces only the spectator page with one that also loads the offline turns.
+cp -R "$project/web/." "$tmp/assets/"
 node "$project/tools/chest_demo.mjs" "$tmp/assets"
-for asset in chest/index.html chest/viewer.js chest/chest.css chest/demo-state.js effects.js effects.css mark.svg art/arena.webp; do
+for asset in index.html app.mjs voice.mjs chest/index.html chest/viewer.js chest/chest.css chest/demo-state.js effects.js effects.css mark.svg art/arena.webp; do
   [[ -s "$tmp/assets/$asset" ]] || { echo "Missing demo asset: $asset" >&2; exit 1; }
 done
 javac --release 8 -encoding UTF-8 -classpath "$platform" -d "$tmp/classes" \
-  "$source_dir/src/org/echowilds/chest/MainActivity.java"
+  "$source_dir"/src/org/echowilds/chest/*.java
 jar cf "$tmp/classes.jar" -C "$tmp/classes" .
 "$tools/d8" --release --min-api 26 --lib "$platform" --output "$tmp/dex" "$tmp/classes.jar"
 "$tools/aapt" package -f -M "$source_dir/AndroidManifest.xml" -S "$source_dir/res" \

@@ -1,0 +1,27 @@
+/* The player watches the field while operating the microphone beside it. */
+@media (orientation: landscape) and (min-width: 800px) {
+  .chest-game .header-inner,
+  .chest-game main,
+  .chest-game footer { width: calc(100% - 40px); }
+  .chest-game .header-inner { min-height: 52px; }
+  .chest-game main { padding: 16px 0; }
+  .chest-game :is(.btn, .choice, .arena-bindings button, nav a) { min-height: 46px; }
+  .chest-game main > div:has(> .battle-frame, > .practice-frame) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr);
+    align-items: start;
+    gap: 14px;
+  }
+  .chest-game :is(.arena-heading, .pagehead, .practice-shop, .practice-moves, .arena-log) {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .chest-game .pagehead h1 { font-size: 28px; }
+  .chest-game .arena-desk { display: contents; }
+  .chest-game :is(.arena-controls, .practice-desk) { padding: 18px; margin: 0; }
+  .chest-game .arena-controls .panelhead { flex-wrap: wrap; }
+  .chest-game :is(.practice-scene, .battle-stage) { height: clamp(260px, 45vh, 420px); }
+  .chest-game .practice-input { align-items: stretch; flex-direction: column; }
+  .chest-game .practice-input > div { flex: none; max-width: none; }
+  .chest-game :is([data-toggle], [data-record]) { font-size: 17px; }
+}

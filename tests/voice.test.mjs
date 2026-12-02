@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { analyzeCommand, estimateDb, recordCommand, segmentSpeech, similarity } from "../web/voice.mjs";
+import { MATCH_THRESHOLD } from "../web/game.mjs";
+import { analyzeCommand, estimateDb, listenCommands, recordCommand, segmentSpeech, similarity } from "../web/voice.mjs";
 
 const tones = [320, 960, 1600];
 function syllables({ frequencies = tones, gain = 0.08, speed = 1, sampleRate = 48000, lead = 0.13 } = {}) {
@@ -22,7 +23,7 @@ test("command remains recognizable with different timing, microphone gain and sa
   const { sample, db } = analyzeCommand(syllables(), 48000);
   const repeat = analyzeCommand(syllables({ gain: 0.04, speed: 1.2, sampleRate: 44100, lead: 0.47 }), 44100);
   assert.equal(similarity(sample, sample), 1);
-  assert.ok(similarity(sample, repeat.sample) >= 0.83);
+  assert.ok(similarity(sample, repeat.sample) >= MATCH_THRESHOLD);
   assert.ok(Math.abs(db - repeat.db - 6) <= 1);
   assert.deepEqual(JSON.parse(JSON.stringify(sample)), sample);
   assert.ok(sample.every(row => row.length === 16));
@@ -32,7 +33,7 @@ test("unrelated sounds and a reordered sequence fail the command threshold", () 
   const { sample } = analyzeCommand(syllables(), 48000);
   for (const frequencies of [[2200, 2900, 4000], [...tones].reverse()]) {
     const other = analyzeCommand(syllables({ frequencies }), 48000);
-    assert.ok(similarity(sample, other.sample) < 0.83);
+    assert.ok(similarity(sample, other.sample) < MATCH_THRESHOLD);
   }
 });
 
@@ -96,7 +97,7 @@ test("continuous input yields two separate phrases, and silence does not count",
   feed(syllables({ gain: 0.04, speed: 1.1 }));
   feed(silence);
   assert.equal(phrases.length, 2);
-  assert.ok(similarity(phrases[0].sample, phrases[1].sample) >= 0.83);
+  assert.ok(similarity(phrases[0].sample, phrases[1].sample) >= MATCH_THRESHOLD);
   assert.deepEqual(misses, []);
 });
 
@@ -113,6 +114,47 @@ test("short clicks and sustained sound do not repeatedly use up attempts", () =>
   assert.equal(misses.length, 2);
   feed(0.1, 40); feed(0, 24);
   assert.equal(utterances.length, 1);
+});
+
+test("the chest reads robot PCM and releases only its own session on finish or background", async t => {
+  const originalFetch = globalThis.fetch;
+  globalThis.window = new EventTarget();
+  globalThis.document = new EventTarget();
+  globalThis.location = { origin: "https://appassets.androidplatform.net" };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    delete globalThis.window;
+    delete globalThis.document;
+    delete globalThis.location;
+  });
+  const calls = [];
+  const waveform = syllables({sampleRate:16000});
+  const input = new ArrayBuffer(2 * 16000 * 2.4);
+  const samples = new DataView(input);
+  waveform.forEach((value, i) => samples.setInt16(i * 2, Math.round(value * 32767), true));
+  globalThis.fetch = async (url, options) => {
+    calls.push([url, options.headers["X-Echo-Session"]]);
+    return new Response(url.endsWith("/poll") ? input : null);
+  };
+  const levels = [];
+  const result = await recordCommand({onLevel: db => levels.push(db)});
+  assert.ok(similarity(result.sample, analyzeCommand(waveform, 16000).sample) > 0.99);
+  assert.ok(Math.max(...levels) > 55);
+  assert.ok(levels.length >= 100);
+  assert.deepEqual(calls.map(([url]) => url), ["/robot-mic/start", "/robot-mic/poll", "/robot-mic/stop"]);
+  assert.equal(new Set(calls.map(([,session]) => session)).size, 1);
+  const first = calls[0][1];
+  calls.length = 0;
+  const listening = listenCommands({
+    onStatus: phase => {
+      if (phase === "listening") window.dispatchEvent(new Event("chestpause"));
+    },
+    onRecord: () => { throw new Error("should have stopped"); },
+  });
+  await assert.rejects(listening, { name: "AbortError" });
+  assert.equal(calls.at(-1)[0], "/robot-mic/stop");
+  assert.equal(new Set(calls.map(([,session]) => session)).size, 1);
+  assert.notEqual(calls[0][1], first);
 });
 
 test("listener can re-arm in a room with steady background noise", () => {

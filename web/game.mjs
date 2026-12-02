@@ -1,6 +1,6 @@
 import { similarity, validSample } from './voice.mjs';
 
-export const MATCH_THRESHOLD = 0.83;
+export const MATCH_THRESHOLD = 0.75;
 export const MAX_SAMPLES = 5;
 export const MAX_HP = 100;
 

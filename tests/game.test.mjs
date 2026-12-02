@@ -294,16 +294,31 @@ test('sparring keeps the embedded portrait across a reload and rejects malformed
   assert.equal(restoreGame(JSON.stringify(state)).battle.enemy.image, image);
 });
 
-test('failed commands just below the match threshold show a percentage below 83', () => {
+test('75% matches in lessons and combat, and a near miss still displays below the threshold', () => {
   const state = camp();
-  const original = sample(1);
-  const near = original.map(frame => frame.map((value, index) => index === 1 ? value + 0.187 : value));
-  train(state, 'bramble', original);
-  startBattle(state, 'grove');
-  const turn = act(state, { mode: 'command', db: 65, features: near });
-  assert.ok(turn.score > 0.825 && turn.score < 0.83);
-  assert.equal(turn.matched, false);
-  assert.match(state.battle.log.at(-1), /相似度 82%/);
+  const template = [Array(16).fill(0)];
+  // For a one-frame sample, exp(-distance) is its exact similarity score.
+  function recording(score) {
+    const frame = [...template[0]];
+    frame[0] = -Math.log(score);
+    return [frame];
+  }
+  startLesson(state, 'chime');
+  addLessonTemplate(state, template);
+  const trials = [0.7499, 0.75, 0.7601, 0.74, 0.7601];
+  for (const [index, score] of trials.entries()) {
+    const result = attemptLesson(state, recording(score));
+    assert.equal(result.passed, score >= 0.75);
+    assert.equal(result.status, index === 4 ? 'learned' : 'ongoing');
+  }
+  startBattle(state, 'tide');
+  for (const [score, matched, display] of [[0.7499, false, 74], [0.75, true, 75], [0.7601, true, 76]]) {
+    const turn = act(state, { mode: 'command', db: 65, features: recording(score) });
+    assert.equal(turn.skillId, 'chime');
+    assert.equal(turn.matched, matched);
+    assert.equal(turn.damage > 0, matched);
+    assert.ok(state.battle.log.at(-1).includes(`相似度 ${display}%`));
+  }
 });
 
 test('corrupt saves fail explicitly and a new trainer starts with an independent roster', () => {

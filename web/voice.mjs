@@ -189,7 +189,87 @@ function captureError(error) {
   return messages[error?.name] ? new Error(messages[error.name]) : error;
 }
 
-async function capture({ signal, onReady, onLevel, consume }) {
+// The robot's microphone array belongs to the RK3588 voice board. The chest
+// app delivers its PCM on this local origin while it holds a microphone lease.
+async function captureRobot({ signal, onReady, onLevel, consume }) {
+  const controller = new AbortController();
+  const session = crypto.randomUUID();
+  const sampleRate = 16000;
+  const abort = () => controller.abort();
+  const onHidden = () => { if (document.hidden) abort(); };
+  if (signal?.aborted) throw new DOMException("已取消录音", "AbortError");
+  signal?.addEventListener("abort", abort, { once: true });
+  window.addEventListener("chestpause", abort);
+  const headers = { "X-Echo-Session": session };
+  async function request(action, timeout) {
+    const timeoutSignal = AbortSignal.timeout(timeout);
+    const requestSignal = action === "stop" ? timeoutSignal : AbortSignal.any([controller.signal, timeoutSignal]);
+    let response;
+    try {
+      response = await fetch("/robot-mic/" + action, { headers, cache: "no-store", signal: requestSignal });
+    } catch (error) {
+      if (controller.signal.aborted) throw new DOMException("已取消录音", "AbortError");
+      throw new Error("小方麦克风连接超时或已断开，请重新开启麦克风。");
+    }
+    if (response.status === 403) throw new Error("请在小方的应用权限中允许「回声原野」使用麦克风，再点开启。");
+    if (response.status === 401) throw new Error("小方的语音服务尚未与游戏配对。");
+    if (response.status === 409) throw new Error("小方麦克风正在使用中或本次监听已结束，请稍后重试。");
+    if (!response.ok) throw new Error("未能连上小方的麦克风阵列，请检查机器人语音服务。");
+    return response;
+  }
+
+  try {
+    await request("start", 70000);
+    // Android's permission dialog may temporarily obscure the WebView while
+    // start is pending. Once permission is granted, hiding the game ends input.
+    document.addEventListener("visibilitychange", onHidden);
+    controller.signal.throwIfAborted();
+    let handle;
+    const finished = new Promise((resolve, reject) => { handle = consume(sampleRate, resolve, reject); });
+    async function read() {
+      let lastAudio = performance.now();
+      let ready = false;
+      while (!controller.signal.aborted) {
+        const response = await request("poll", 5000);
+        const bytes = new DataView(await response.arrayBuffer());
+        controller.signal.throwIfAborted();
+        if (bytes.byteLength % 2) throw new Error("小方麦克风的音频数据不完整，请重新开启麦克风。");
+        if (bytes.byteLength) {
+          if (!ready) {
+            ready = true;
+            onReady?.();
+            controller.signal.throwIfAborted();
+          }
+          lastAudio = performance.now();
+          // 20 ms blocks keep speech boundaries independent of HTTP packet size.
+          for (let offset = 0; offset < bytes.byteLength; offset += 640) {
+            const part = new Float32Array(Math.min(640, bytes.byteLength - offset) / 2);
+            for (let i = 0; i < part.length; i++) part[i] = bytes.getInt16(offset + 2 * i, true) / 32768;
+            const amplitude = rms(part);
+            onLevel?.(estimateDb(amplitude));
+            handle(part, amplitude);
+          }
+        } else if (performance.now() - lastAudio > 5000) {
+          throw new Error("小方麦克风阵列尚未返回声音，请重新开启麦克风。");
+        }
+        await new Promise(resolve => setTimeout(resolve, 60));
+      }
+      controller.signal.throwIfAborted();
+    }
+    return await Promise.race([finished, read()]);
+  } finally {
+    abort();
+    signal?.removeEventListener("abort", abort);
+    window.removeEventListener("chestpause", abort);
+    document.removeEventListener("visibilitychange", onHidden);
+    // The bridge also expires abandoned sessions if an activity is killed.
+    await request("stop", 4000).catch(() => {});
+  }
+}
+
+async function capture(options) {
+  if (globalThis.location?.origin === "https://appassets.androidplatform.net") return captureRobot(options);
+  const { signal, onReady, onLevel, consume } = options;
   const Audio = globalThis.AudioContext || globalThis.webkitAudioContext;
   const media = globalThis.navigator?.mediaDevices;
   if (signal?.aborted) throw new DOMException("已取消录音", "AbortError");
@@ -272,6 +352,7 @@ export function recordCommand({ signal, onReady, onLevel } = {}) {
       const pcm = new Float32Array(Math.round(sampleRate * captureSeconds));
       let used = 0;
       return data => {
+        if (used === pcm.length) return;
         const count = Math.min(data.length, pcm.length - used);
         pcm.set(data.subarray(0, count), used);
         used += count;

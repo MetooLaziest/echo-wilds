@@ -2,15 +2,30 @@
 
 适用于小方 RK3568 的 Android 11 主显示器。包名为 `org.echowilds.chest`，可与原有机器人终端并存。应用以横屏全屏运行，启动到副显示器时会退出。胸屏需要可用的 Android System WebView。
 
-## 离线看对战
+## 在胸屏上玩
 
-将仓库的 `dist/echo-wilds-chest-debug.apk` 安装到胸屏，在应用列表打开「回声原野 · 胸屏」。0.2.0 会循环播放由当前游戏规则生成的三场演示，包含伙伴技能、前后手像素特效、体力、闪避和逃跑。此模式适合检查现场的可读性、色彩和刷新效果。系统返回键可退出。安装后可断开数据线。
+0.3.1 的游戏、怪兽立绘和特效随 APK 安装。RK3568 胸屏保存进度并匹配口令。小方的麦克风阵列接在 RK3588 语音板上，收音时由机器人内的 Orin 转发 16 kHz 单声道音频。配对完成后，电脑可以断开。
 
-如使用 ADB，先通过 `adb devices -l` 核对设备，并用真实序列号替换下列 `SERIAL`。在仓库根目录执行：
+在 Orin 上准备仓库中的 `dist/echo-wilds-chest-debug.apk` 和 `android/orin-mic/` 目录，使用已有小方媒体桥的用户登录。先用 `adb devices -l` 确认目标胸屏，然后在以下命令中用其序列号替换 `SERIAL`。安装时使用与旧版相同的签名，可保留应用数据。
 
 ```sh
 adb -s SERIAL install -r dist/echo-wilds-chest-debug.apk
+sh android/orin-mic/install-on-orin.sh SERIAL
 adb -s SERIAL shell am start --display 0 -n org.echowilds.chest/.MainActivity
+```
+
+配对脚本启用 Orin 的用户服务 `echo-wilds-mic.service`，自动生成游戏配对凭据并写入指定胸屏。再次运行会复用现有凭据。日常游玩时从应用列表打开「回声原野 · 胸屏」即可。
+
+1. 在胸屏选一只初始伙伴，点击「开始训练」。
+2. 点「开启麦克风」，首次录音时允许应用使用麦克风。看到「倾听中」后，对小方说一次「撞击」，停顿半秒。录入范本后会自动进入首战。
+3. 在首战点「录制战斗口令」，说出刚才的短句。技能、双方体力与战斗结果都在胸屏上。后续每赢一场野外战斗获得 1 点灵感，可以重复挑战同一个对手。初始「撞击」之外共有六门课程，五门各 1 点，「空谷共鸣」2 点，全部学会后共有七项技能。
+
+## 离线看对战
+
+以下命令切换到三场自动循环的对战演示，可以断开 Orin 检查画面。回到游戏时重新执行上面的默认启动命令。
+
+```sh
+adb -s SERIAL shell am start --display 0 -n org.echowilds.chest/.MainActivity --ez demo true
 ```
 
 ## 实时观战
@@ -22,7 +37,7 @@ adb -s SERIAL reverse --no-rebind tcp:18765 tcp:8765
 adb -s SERIAL shell am start --display 0 -n org.echowilds.chest/.MainActivity --ez live true
 ```
 
-玩家在电脑上操作、录制口令。胸屏仅显示战况。APK 只接受固定地址 `http://127.0.0.1:18765/chest/`，无麦克风和摄像头权限。USB 转发中断后，恢复转发即可重新同步。结束联调可用 `adb -s SERIAL reverse --remove tcp:18765` 释放此映射。
+此模式下玩家在电脑上操作、录制口令，在游戏页脚点击「投放到小方胸屏」。胸屏通过固定地址 `http://127.0.0.1:18765/chest/` 显示战况。USB 转发中断后，恢复转发即可重新同步。结束联调可用 `adb -s SERIAL reverse --remove tcp:18765` 释放此映射。
 
 ## 从源码构建
 
@@ -32,17 +47,19 @@ adb -s SERIAL shell am start --display 0 -n org.echowilds.chest/.MainActivity --
 ./android/chest-viewer/build.sh
 ```
 
-脚本调用 `tools/chest_demo.mjs` 生成离线素材，使用 javac、D8、aapt 和 zipalign 打包，再用 apksigner 完成签名和验证，输出到 `dist/echo-wilds-chest-debug.apk`。工具备齐后可以离线构建。默认签名文件为本机的 `~/.android/debug.keystore`，缺少时会创建标准 Android 调试密钥。不同机器使用不同调试密钥，更新同一台测试设备时请保持签名一致。
+脚本打包 `web/` 下的可玩游戏，调用 `tools/chest_demo.mjs` 生成演示素材，使用 javac、D8、aapt 和 zipalign 打包，再用 apksigner 完成签名和验证，输出到 `dist/echo-wilds-chest-debug.apk`。工具备齐后可以离线构建。默认签名文件为本机的 `~/.android/debug.keystore`，缺少时会创建标准 Android 调试密钥。不同机器使用不同调试密钥，更新同一台测试设备时请保持签名一致。
 
 若 SDK 各组件位于不同目录，可以单独设置 `ANDROID_PLATFORM_JAR` 和 `ANDROID_BUILD_TOOLS_DIR`。测试签名可以通过 `ANDROID_DEBUG_KEYSTORE` 指定，使用标准的 Android 调试别名和密码。
 
-## 通过 Orin 在真机上测试
+## 前两版实机画面
 
-0.1.1 已在 RK3568 Android 11 的 1920×1080 主显示器上验证离线演示和实时观战。下图是该版本通过 ADB 从胸屏读取的实际画面。0.2.0 已验证解包后断网播放和实时状态兼容性，实物上的新版动画帧率仍待现场测试。
+下图来自 0.2.0 在 RK3568 的 1920×1080 主显示器上的离线演示，画面中琥珀岩犰正在反击。0.1.1 也已验证[电脑实时投放](../../docs/xiaofang-live.webp)。
 
-![小方胸屏实时对战，第六回合](../../docs/xiaofang-live.webp)
+![小方胸屏上的琥珀岩犰使出「守心一击」，苔耳狐受到反击](../../docs/xiaofang-v02.webp)
 
-Mac 通过 SSH 登录 Orin，Orin 通过内网 ADB 连接胸屏。用现场已授权的 SSH 目标替换下文的 ORIN，用 Orin 上 `adb devices -l` 显示的胸屏序列号替换 SERIAL。包与战斗状态均通过本机和机器人内网传递。
+## 通过 Orin 投放电脑战况
+
+Mac 通过 SSH 登录 Orin，Orin 通过内网 ADB 连接胸屏。用现场已授权的 SSH 目标替换下文的 ORIN，用 Orin 上 `adb devices -l` 显示的胸屏序列号替换 SERIAL。
 
 1. 在 Mac 的项目目录启动 `python3 server.py`。另开终端连接 Orin，并将 Orin 的回环端口送回游戏服务。测试期间保持这个 SSH 窗口打开。
 
@@ -62,7 +79,7 @@ Mac 通过 SSH 登录 Orin，Orin 通过内网 ADB 连接胸屏。用现场已�
 
    如果列表已有完全相同的端口映射，可以跳过创建映射这一步。
 
-3. 在 Mac 打开游戏，点击页脚的「投放到小方胸屏」，再进入野外对战。Mac 负责游戏存档、出招和麦克风录音，胸屏自动同步。要切换成离线循环演示，在 Orin 上用同一启动命令，将 `--ez live true` 改为 `--ez live false`。
+3. 在 Mac 打开游戏，点击页脚的「投放到小方胸屏」，再进入野外对战。Mac 负责游戏存档、出招和麦克风录音，胸屏自动同步。要切换到离线循环演示，将启动参数换成 `--ez demo true`。要回到胸屏自己的游戏，省略启动参数。
 4. 测试结束后在游戏页脚停止投放。可在 Orin 上退出测试应用并释放本次映射，然后退出 SSH。
 
    ```sh

@@ -1,11 +1,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.echowilds.chest" android:versionCode="3" android:versionName="0.2.0">
+    package="org.echowilds.chest" android:versionCode="5" android:versionName="0.3.1">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="30" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <application android:label="回声原野 · 胸屏" android:allowBackup="false"
         android:networkSecurityConfig="@xml/network_security"
         android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <receiver android:name=".MicProvisionReceiver" android:exported="true"
+            android:permission="android.permission.DUMP" />
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop"
             android:screenOrientation="landscape" android:resizeableActivity="false">
             <intent-filter>

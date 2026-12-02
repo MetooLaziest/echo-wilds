@@ -12,6 +12,8 @@ const nav = document.querySelector('#nav');
 const main = document.querySelector('main');
 let state, revision, transact, pageController, toastTimer;
 let chestCast;
+const onChest = location.origin === 'https://appassets.androidplatform.net';
+if (onChest) document.documentElement.classList.add('chest-game');
 const currentRoute = () => location.hash.slice(1) || 'camp';
 
 function notice(message) {
@@ -117,14 +119,14 @@ async function downloadPartner(m) {
   notice('伙伴卡已导出，可交给朋友在野外对战中切磋。');
 }
 function mountRoster({main:view, signal}) {
-  view.innerHTML = pageHead('PARTNER ARCHIVE','我的伙伴','选择一位出战伙伴，或导出伙伴卡交给朋友切磋。') +
+  view.innerHTML = pageHead('PARTNER ARCHIVE','我的伙伴',onChest ? '选择一位出战伙伴。' : '选择一位出战伙伴，或导出伙伴卡交给朋友切磋。') +
     '<div class="roster-grid">' + state.roster.map((m,i)=>`
       <article class="panel"><img class="card-img" src="${art(m)}" alt="${esc(m.name)}">
         <div class="card-name"><h2>${esc(m.name)}</h2>${tag(m.preset)}</div>
         <p class="caption">${esc(m.description)}</p>
         <div class="smallstat">已学技能 <b>${m.skills.length}</b></div>
         <div class="actions"><button class="btn small ${m.id===state.activeId?'outline':'primary'}" data-select="${i}" ${m.id===state.activeId?'disabled':''}>${m.id===state.activeId?'当前出战':'设为出战'}</button>
-        <button class="btn small outline" data-export="${i}">${icon('download')}导出伙伴卡</button></div>
+        ${onChest ? '' : `<button class="btn small outline" data-export="${i}">${icon('download')}导出伙伴卡</button>`}</div>
       </article>`).join('')+'</div>';
   view.onclick = async event => {
     const select = event.target.closest('[data-select]');
@@ -155,7 +157,7 @@ function render() {
   document.querySelector('#nav-scene').textContent = labels[page];
   const view = document.createElement('div');
   main.replaceChildren(view);
-  const context = {main:view,state,commit,go,notice,signal:controller.signal};
+  const context = {main:view,state,commit,go,notice,onChest,signal:controller.signal};
   Promise.resolve(views[page](context)).catch(error=>notice(error.message));
   document.title = labels[page]+' · 回声原野';
 }
@@ -165,7 +167,10 @@ try {
   const saved = await transact(null,null);
   state = saved.state;
   revision = saved.revision;
-  chestCast = mountChestCast(() => state, notice);
+  if (onChest) {
+    document.querySelector('#chest-cast').hidden = true;
+    document.querySelector('.version').textContent = 'MIT · v0.3.1';
+  } else chestCast = mountChestCast(() => state, notice);
   render();
   window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0);main.focus({preventScroll:true});});
   window.addEventListener('pagehide',()=>pageController?.abort());

@@ -17,7 +17,7 @@ function encounterCards() {
     </article>`).join('');
 }
 
-function field(state) {
+function field(state, onChest) {
   if (state.stage === 'first-battle') {
     return pageHead('FIRST ENCOUNTER', '初次对战', '伙伴已准备好在萤光林地使用撞击。') +
       '<section class="panel"><h2>萤光林地 · 野生苔耳狐</h2><div class="actions"><button class="btn primary" data-wild="grove">开始初次对战</button></div></section>';
@@ -28,18 +28,18 @@ function field(state) {
       <h2>野生怪兽</h2><button class="btn primary small" data-action="random">${icon('shuffle')}随机遭遇</button>
     </div>
     <div class="encounters">${encounterCards()}</div>
-    <section class="panel cardsub">
+    ${partners.length || !onChest ? `<section class="panel cardsub">
       <div class="panelhead"><h2>伙伴切磋</h2></div>
-      <p class="caption">选择营地里的另一位伙伴，或导入好友分享的伙伴卡，与它的已学技能交手。切磋结束后体力恢复，双方灵感不变。</p>
+      <p class="caption">${onChest ? '选择营地里的另一位伙伴与它交手。' : '选择营地里的另一位伙伴，或导入好友分享的伙伴卡，与它的已学技能交手。'}切磋结束后体力恢复，双方灵感不变。</p>
       ${partners.length ? `<label class="field">切磋对手<select id="spar-partner">
         ${partners.map(monster => `<option value="${escapeHtml(monster.id)}">${escapeHtml(monster.name)}</option>`).join('')}
       </select></label>` : ''}
       <div class="actions">
         ${partners.length ? '<button class="btn primary" data-action="spar">开始伙伴切磋</button>' : ''}
-        <button class="btn outline" data-action="import">导入伙伴卡切磋</button>
-        <input class="file" id="guest-card" type="file" accept=".json,application/json" aria-label="选择伙伴卡 JSON 文件">
+        ${onChest ? '' : `<button class="btn outline" data-action="import">导入伙伴卡切磋</button>
+        <input class="file" id="guest-card" type="file" accept=".json,application/json" aria-label="选择伙伴卡 JSON 文件">`}
       </div>
-    </section>`;
+    </section>` : ''}`;
 }
 
 function healthPanel(monster, hp, max, label, side) {
@@ -210,7 +210,7 @@ async function playTurn(main, battle, move, signal) {
   }
 }
 
-export function mountBattle({ main, state, commit, go, notice, signal }) {
+export function mountBattle({ main, state, commit, go, notice, signal, onChest }) {
   let mode = state.stage === 'first-battle' ? 'command' : 'free';
   let reference = null;
   let lastMove = '';
@@ -259,7 +259,7 @@ export function mountBattle({ main, state, commit, go, notice, signal }) {
     view?.abort();
     view = new AbortController();
     const currentView = view.signal;
-    main.innerHTML = state.battle ? arena(state, mode, lastMove, reference) : field(state);
+    main.innerHTML = state.battle ? arena(state, mode, lastMove, reference) : field(state, onChest);
     const recorder = main.querySelector('#battle-recorder');
     if (recorder) {
       mountRecorder(recorder, {
