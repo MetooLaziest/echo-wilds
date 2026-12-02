@@ -6,6 +6,10 @@
 
 ![训练家的伙伴与野生怪兽在原野上交手](docs/battle.webp)
 
+## 一起设计怪兽和招式
+
+你希望在下一场野外对战里遇见什么怪兽？写下它的名字、它住在哪里，以及它最特别的一个动作，就可以投稿。做技能特效的朋友也可以直接贴一段动画，或画几帧说明一招怎样出手、怎样命中。[投稿怪兽](https://github.com/MetooLaziest/echo-wilds/issues/new?template=monster.md) · [投稿技能特效](https://github.com/MetooLaziest/echo-wilds/issues/new?template=skill-effect.md) · [素材与署名说明](CONTRIBUTING.md)
+
 ## 开始玩
 
 **在电脑上玩。** 准备麦克风和 Python 3.9 或更新版本。运行以下命令拉取源码并启动游戏。游戏使用 Python 标准库，怪兽立绘和技能动效已随源码附带。
@@ -17,8 +21,6 @@ python3 server.py
 ```
 
 服务启动后，用支持麦克风和 AudioWorklet 的现代浏览器打开本机营地。选好伙伴后点「开启麦克风」，说完第一句口令，停顿半秒，就会进入首战。[打开本机营地](http://127.0.0.1:8765/)
-
-**在小方机器人上玩。** 胸屏版可以直接选伙伴、对着小方的机身麦克风训练、出战和存档。安装并配对后，可以断开电脑继续冒险。[下载胸屏测试 APK](dist/echo-wilds-chest-debug.apk) · [安装与麦克风配对](android/chest-viewer/README.md)
 
 ### 本机存档和端口
 
@@ -75,15 +77,11 @@ python3 server.py
 
 源码保留本机 AUTOMATIC1111 Stable Diffusion WebUI 适配，可通过 `ECHO_DIFFUSION_URL` 配置启用了 `--api` 的本机模型地址。适配层把外形描述、栖地预设及构图提示合并后调用 `/sdapi/v1/txt2img`。日常试玩只需要内置素材，启动游戏无需运行绘图模型。[内置美术记录](art-prompts.md)
 
-## 小方胸屏
-
-小方胸屏版 0.3.1 默认进入可玩的游戏。RK3568 胸屏运行游戏并保存进度，Orin 通过机器人内网接入 RK3588 语音板的麦克风阵列。完成配对后，打开「回声原野 · 胸屏」，选伙伴、开启麦克风、允许录音，对小方说「撞击」即可开始初次训练。语音游玩期间保持 Orin 和语音板在线。电脑端有独立存档，也可将战况投到胸屏观战。[胸屏测试 APK](dist/echo-wilds-chest-debug.apk) · [安装配对与三种启动方式](android/chest-viewer/README.md)
-
 ## 源码与测试
 
 - `web/game.mjs` 实现初选、战斗结算、课程考核和旧档迁移。
 - `web/voice.mjs` 处理麦克风输入和声学匹配，`web/storage.mjs` 负责营地读写与并发修改检查。
-- `server.py` 使用 Python 标准库提供游戏文件、胸屏同步和本机模型适配。
+- `server.py` 使用 Python 标准库提供游戏文件、对战同步和本机模型适配。其他设备的安装方式见 [Android 部署文档](android/chest-viewer/README.md)。
 
 在项目根目录运行规则、语音和服务端测试。JavaScript 测试需要 Node.js 22 或更新版本。
 
