@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#11131b">
+  <meta name="description" content="回声原野 Echo Wilds，一款致敬 Ash 的开源语音怪兽训练游戏。">
+  <title>回声原野 · Echo Wilds</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="battle.css">
+</head>
+<body>
+  <a class="skip" href="#main">跳到游戏内容</a>
+  <header><div class="header-inner">
+    <a class="brand" href="#camp" aria-label="Echo Wilds 营地"><img src="mark.svg" width="37" height="37" alt=""><span>ECHO WILDS</span></a>
+    <nav aria-label="游戏导航" id="nav"></nav>
+    <span class="save-status"><i></i><span id="save-text">本地存档</span></span>
+  </div></header>
+  <main id="main" tabindex="-1"><p>正在进入营地…</p></main>
+  <footer><span class="footer-logo">◈ &nbsp; ECHO WILDS</span><span>献给传奇精灵训练家 Ash（小智），以及每一位呼唤伙伴名字的训练家。</span><span class="version">MIT · v0.1.0</span></footer>
+  <div class="toast" id="toast" role="status"></div>
+  <dialog id="help"><div id="dialog-body"></div><button class="btn outline wide" id="close-help">返回游戏</button></dialog>
+  <noscript>请启用 JavaScript 以载入营地存档。</noscript>
+  <script type="module" src="app.mjs"></script>
+</body>
+</html>
