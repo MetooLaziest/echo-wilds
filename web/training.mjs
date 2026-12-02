@@ -223,7 +223,7 @@ export function mountTraining({ main, state, commit, go, notice, signal }) {
       if (lesson && !lesson.template) {
         state = await commit(draft => {
           addLessonTemplate(draft, sample);
-          if (starter) startBattle(draft, "grove");
+          if (starter) startBattle(draft, "grove").offerDodge = true;
         });
         message = starter ? "撞击命中！伙伴记住了你的声音，一起去原野吧。" : "范本已记住。停顿半秒，再说同一句口令。";
         hit = true;

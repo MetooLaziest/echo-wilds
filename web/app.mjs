@@ -169,7 +169,6 @@ try {
   revision = saved.revision;
   if (onChest) {
     document.querySelector('#chest-cast').hidden = true;
-    document.querySelector('.version').textContent = 'MIT · v0.3.1';
   } else chestCast = mountChestCast(() => state, notice);
   render();
   window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0);main.focus({preventScroll:true});});

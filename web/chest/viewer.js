@@ -87,7 +87,7 @@
     el("player-skills").hidden = !skills.length;
     el("player-skills").textContent = skills.length ? "已学技能 · " + skills.map(function (id) {return names[id] || id;}).join("、") : "";
     // A binding or a reconnect may publish the same turn with a new revision.
-    var key = JSON.stringify([state.kind, state.player.name, state.enemy.name, state.turn, state.status, state.message, state.lastAction]);
+    var key = JSON.stringify([state.realtime, state.kind, state.player.name, state.enemy.name, state.turn, state.status, state.message, state.lastAction]);
     if (key === lastKey) return;
     stopAnimation();
     lastKey = key;
@@ -100,7 +100,7 @@
     renderFighter("enemy", state.enemy);
     el("enemy-label").textContent = state.kind === "spar" ? "切磋对手" : "野生怪兽";
     var turn = moving ? state.turn : state.status === "active" ? state.turn + 1 : state.turn;
-    el("turn").textContent = "第 " + Math.max(1, turn) + " 回合";
+    el("turn").textContent = state.realtime ? "即时对战" : "第 " + Math.max(1, turn) + " 回合";
     el("result").textContent = state.status === "won" ? "伙伴获胜" : state.status === "lost" ? "伙伴落败" :
       state.status === "escaped" ? "已撤离" : "对战中";
     if (moving) playTurn(state);

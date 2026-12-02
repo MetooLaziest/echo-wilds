@@ -3,6 +3,7 @@ import {
   startBattle, startGuestSpar, startSpar,
 } from './game.mjs';
 import { escapeHtml, pageHead, art, tag, places, icon } from './ui.mjs';
+import { liveControls, mountLive } from './live-battle.mjs';
 import { mountRecorder } from './training.mjs';
 
 function encounterCards() {
@@ -71,6 +72,12 @@ function battler(monster, side) {
   </div>`;
 }
 
+function knownCommands(monster) {
+  const available = [...monster.skills, ...Object.keys(COMMANDS)].filter(id => monster.training[id]?.length);
+  const commands = available.map(id => (SKILLS[id] || COMMANDS[id]).name).join('、');
+  return commands ? `可识别口令：${commands}。` : '可以先为战术绑定口令，或在训练场录入技能口令。';
+}
+
 function controls(state, monster, mode, reference) {
   const battle = state.battle;
   if (battle.status !== 'active') {
@@ -85,14 +92,12 @@ function controls(state, monster, mode, reference) {
         `${reward ? '<button class="btn primary" data-action="learn">去学习技能</button>' : ''}
         <button class="btn outline" data-action="leave">继续探索</button>`}</div>`;
   }
-  const available = [...monster.skills, ...Object.keys(COMMANDS)].filter(id => monster.training[id]?.length);
-  const commands = available.map(id => (SKILLS[id] || COMMANDS[id]).name).join('、');
   const tactics = Object.values(COMMANDS).map(tactic =>
     `<button class="btn small outline" data-tactic="${tactic.id}">${tactic.name}</button>`).join('');
   const templates = Object.values(COMMANDS).map(tactic =>
     `<button class="textbtn" data-bind="${tactic.id}">${monster.training[tactic.id]?.length ? '重录' : '绑定'}「${tactic.name}」</button>`).join('');
-  return `<div class="panelhead"><h2>回合行动</h2><div class="arena-tactics" role="group" aria-label="直接下达战术指令">${tactics}</div></div>
-    <p class="caption arena-evade-tip">「快闪开」放弃进攻，本回合有 ${Math.round(DODGE_CHANCE * 100)}% 的机会避开反击。</p>
+  return `<div class="panelhead"><h2>${mode === "command" ? "即时指令" : "回合行动"}</h2><div class="arena-tactics" role="group" aria-label="直接下达战术指令">${tactics}</div></div>
+    <p class="caption arena-evade-tip">${mode === "command" ? "对手蓄力时喊「快闪开」，本次闪避率从 15% 提高到 80%，并打断己方尚未命中的招式。" : `「快闪开」放弃进攻，本回合有 ${Math.round(DODGE_CHANCE * 100)}% 的机会避开反击。`}</p>
     <div class="choices" role="group" aria-label="选择对战模式">
       <button class="choice ${mode === 'free' ? 'active' : ''}" aria-pressed="${mode === 'free'}" data-mode="free">自由模式</button>
       <button class="choice ${mode === 'command' ? 'active' : ''}" aria-pressed="${mode === 'command'}" data-mode="command">指令模式</button>
@@ -101,9 +106,9 @@ function controls(state, monster, mode, reference) {
       ? `<p class="caption">伙伴自主选择已学技能，以 0.5 倍威力出招。</p>
         <div class="actions"><button class="btn primary" data-action="attack">${icon('sword')}自由出招</button></div>`
       : `${reference ? `<p class="notice">请说「${COMMANDS[reference].name}」作为战术范本，本次录音不消耗回合。</p>` :
-          `<p class="caption">${commands ? `可识别口令：${commands}。` : '可以先为战术绑定口令，或在训练场录入技能口令。'}
+          `<p class="caption"><span data-known-commands>${knownCommands(monster)}</span>
           相似度达到 ${Math.round(MATCH_THRESHOLD * 100)}% 即可响应。65 dB 的技能伤害为 1.1 倍。</p>`}
-        ${reference || available.length ? '<div id="battle-recorder"></div>' : ''}
+        ${reference ? '<div id="battle-recorder"></div>' : liveControls(battle.offerDodge)}
         <div class="arena-bindings">${reference ? '<button class="textbtn" data-action="cancel-bind">返回战斗指令</button>' : templates}</div>`}`;
 }
 
@@ -113,7 +118,7 @@ function arena(state, mode, lastMove, reference) {
   const wild = battle.kind === 'wild';
   const location = wild ? places[battle.enemy.preset] : '训练家营地';
   const enemyRole = wild ? '野生怪兽' : '切磋对手';
-  const result = battle.status === 'active' ? `第 ${battle.turn + 1} 回合` : '对战结束';
+  const result = battle.status === 'active' ? (mode === 'command' ? '即时对战' : `第 ${battle.turn + 1} 回合`) : '对战结束';
   return `<div class="arena-heading">
       <div><span class="micro">${wild ? 'WILD ENCOUNTER' : 'PARTNER BATTLE'}</span><h1>${wild ? '野外对战' : '伙伴切磋'}</h1></div>
       <span class="arena-location">${icon('pin')}${escapeHtml(location)}</span>
@@ -137,7 +142,7 @@ function arena(state, mode, lastMove, reference) {
     <div class="two-col battle-body arena-desk">
       <section class="panel arena-controls">${controls(state, monster, mode, reference)}</section>
       <section class="panel arena-log">
-        <div class="panelhead"><h2>对战记录</h2><span class="hp-num">已完成 ${battle.turn} 回合</span></div>
+        <div class="panelhead"><h2>对战记录</h2><span class="hp-num">已记录 ${battle.turn} 次行动</span></div>
         <ol class="log" reversed>${[...battle.log].reverse().map(line => `<li>${escapeHtml(line)}</li>`).join('')}</ol>
       </section>
     </div>`;
@@ -211,7 +216,13 @@ async function playTurn(main, battle, move, signal) {
 }
 
 export function mountBattle({ main, state, commit, go, notice, signal, onChest }) {
-  let mode = state.stage === 'first-battle' ? 'command' : 'free';
+  let mode = state.battle?.mode ?? (state.stage === 'first-battle' ? 'command' : 'free');
+  let pending = Promise.resolve();
+  function save(change) {
+    const work = pending.then(async () => { state = await commit(change); return state; });
+    pending = work.catch(() => {});
+    return work;
+  }
   let reference = null;
   let lastMove = '';
   let view;
@@ -224,7 +235,7 @@ export function mountBattle({ main, state, commit, go, notice, signal, onChest }
     const controls = main.querySelector('.arena-controls');
     if (controls) controls.inert = true;
     try { await work(); }
-    catch (error) { if (!signal.aborted) notice(error.message); }
+    catch (error) { if (!signal.aborted) { notice(error.message); if (view?.signal.aborted) render(); } }
     finally {
       busy = false;
       if (controls) controls.inert = false;
@@ -233,7 +244,7 @@ export function mountBattle({ main, state, commit, go, notice, signal, onChest }
 
   async function takeTurn(options) {
     let move;
-    state = await commit(draft => { move = act(draft, options); });
+    state = await save(draft => { move = act(draft, options); });
     if (signal.aborted) return;
     const metrics = options.mode === 'command' ? `估算 ${options.db} dB · 相似度 ${Math.floor(move.score * 100)}% · ` : '';
     let label = !move.matched ? '口令未匹配' : move.action === 'skill'
@@ -245,7 +256,7 @@ export function mountBattle({ main, state, commit, go, notice, signal, onChest }
   }
 
   async function closeBattle(destination) {
-    state = await commit(draft => endBattle(draft));
+    state = await save(draft => endBattle(draft));
     if (signal.aborted) return;
     if (destination) { go(destination); return; }
     lastMove = '';
@@ -260,22 +271,40 @@ export function mountBattle({ main, state, commit, go, notice, signal, onChest }
     view = new AbortController();
     const currentView = view.signal;
     main.innerHTML = state.battle ? arena(state, mode, lastMove, reference) : field(state, onChest);
+    let liveCommand;
+    if (state.battle?.status === 'active' && mode === 'command' && !reference) {
+      liveCommand = mountLive({ main, onChest, signal:currentView, getState:() => state, save, finish:render,
+        onLearnDodge() {
+          main.querySelector('[data-known-commands]').textContent = knownCommands(currentMonster(state));
+          main.querySelector('[data-bind="dodge"]').textContent = '重录「快闪开」';
+        },
+        update() {
+          const b = state.battle;
+          showHealth(main, 'player', b.hp, b.maxHp);
+          showHealth(main, 'enemy', b.enemyHp, b.enemy.maxHp);
+          const list = main.querySelector('.arena-log ol');
+          const items = b.log.slice(-35).reverse().map(line => {
+            const li = document.createElement('li');
+            li.textContent = line;
+            return li;
+          });
+          list.replaceChildren(...items);
+          main.querySelector('.arena-log .hp-num').textContent = '已记录 ' + b.turn + ' 次行动';
+        }
+      });
+    }
     const recorder = main.querySelector('#battle-recorder');
     if (recorder) {
       mountRecorder(recorder, {
-        signal: currentView, label: reference ? '录制「' + COMMANDS[reference].name + '」范本' : '录制战斗口令',
+        signal: currentView, label: '录制「' + COMMANDS[reference].name + '」范本',
         onRecord: recording => run(async () => {
           if (currentView.aborted) return;
-          if (reference) {
-            const id = reference;
-            state = await commit(draft => train(draft, id, recording.sample));
-            if (signal.aborted) return;
-            reference = null;
-            notice('已绑定「' + COMMANDS[id].name + '」，现在可以下达战斗口令。');
-            render();
-          } else {
-            await takeTurn({ mode: 'command', features: recording.sample, db: recording.db });
-          }
+          const id = reference;
+          state = await save(draft => train(draft, id, recording.sample));
+          if (signal.aborted) return;
+          reference = null;
+          notice('已绑定「' + COMMANDS[id].name + '」，现在可以直接喊口令。');
+          render();
         }),
       });
     }
@@ -291,6 +320,10 @@ export function mountBattle({ main, state, commit, go, notice, signal, onChest }
       const { action, tactic, bind, mode: nextMode, wild } = button.dataset;
       if (!action && !tactic && !bind && !nextMode && !wild) return;
       void run(async () => {
+        if (tactic && mode === 'command') {
+          if (liveCommand) liveCommand(tactic);
+          return;
+        }
         if (tactic) { reference = null; await takeTurn({mode:'tactic',command:tactic}); return; }
         if (action === 'attack') { await takeTurn({mode:'free'}); main.querySelector('[data-action="attack"]')?.focus(); return; }
         if (['leave','camp','learn'].includes(action)) {
@@ -299,18 +332,21 @@ export function mountBattle({ main, state, commit, go, notice, signal, onChest }
         }
         if (action === 'import') { main.querySelector('#guest-card').click(); return; }
         if (nextMode) {
+          if (mode === nextMode && !reference) return;
+          view.abort();
+          await save(draft => { draft.battle.mode = nextMode; });
           mode = nextMode;
           reference = null;
         } else if (bind || action === 'cancel-bind') {
           reference = bind ?? null;
         } else if (wild || action === 'random') {
           mode = state.stage === 'first-battle' ? 'command' : 'free';
-          state = await commit(draft => startBattle(draft, wild));
+          state = await save(draft => startBattle(draft, wild));
           lastMove = '';
           reference = null;
         } else if (action === 'spar') {
           const id = main.querySelector('#spar-partner').value;
-          state = await commit(draft => startSpar(draft, id));
+          state = await save(draft => startSpar(draft, id));
           lastMove = '';
         } else { return; }
         render();
@@ -331,7 +367,7 @@ export function mountBattle({ main, state, commit, go, notice, signal, onChest }
         let card;
         try { card = JSON.parse(text); } catch { throw new Error('文件内容无法解析，请选择有效的 JSON 伙伴卡。'); }
         if (card?.format !== 'echo-wilds-partner' || card.version !== 1) throw new Error('请选择第一版 Echo Wilds 伙伴卡。');
-        state = await commit(draft => startGuestSpar(draft, card));
+        state = await save(draft => startGuestSpar(draft, card));
         lastMove = '';
         render();
       });

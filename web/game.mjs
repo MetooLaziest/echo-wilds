@@ -170,7 +170,7 @@ function begin(state, kind, enemy) {
   outsideBattle(state);
   const monster = currentMonster(state);
   state.battle = {
-    kind, firstEncounter: state.stage === 'first-battle', ownerId: monster.id, enemy, hp: MAX_HP, maxHp: MAX_HP, enemyHp: enemy.maxHp,
+    mode:state.stage === 'first-battle' ? 'command' : 'free', kind, firstEncounter: state.stage === 'first-battle', ownerId: monster.id, enemy, hp: MAX_HP, maxHp: MAX_HP, enemyHp: enemy.maxHp,
     turn: 0, status: 'active', lastAction: null, log: [`${monster.name}遇见了${enemy.name}。`],
   };
   return state.battle;
@@ -227,7 +227,7 @@ export function damageMultiplier(db) {
   return 1 + Math.min(15, Math.max(0, db - 60)) / 50;
 }
 
-function matchSkill(monster, skillId, features) {
+export function matchSkill(monster, skillId, features) {
   if (!validSample(features)) throw new Error('没有录到有效的指令，请再试一次。');
   const candidates = skillId ? [skillId] : [...monster.skills, ...Object.keys(COMMANDS)];
   let best = { skillId: candidates[0], score: 0 };
@@ -238,6 +238,40 @@ function matchSkill(monster, skillId, features) {
     }
   }
   return best;
+}
+
+function finishFight(state, outcome) {
+  state.battle.status = outcome;
+  if (state.stage === 'first-battle') state.stage = 'camp';
+  if (outcome === 'lost') return currentMonster(state).name + '回到营地休息。';
+  if (state.battle.kind === 'spar') return '伙伴切磋结束。';
+  state.wallet += 1;
+  state.wins += 1;
+  return '训练家获得了 1 点灵感。';
+}
+
+// Only impacts advance the saved battle. The foreground clock owns unfinished animations.
+export function resolveImpact(state, {side, id, db, guard = 0, evaded = false}) {
+  const battle = state.battle;
+  if (battle?.status !== 'active') return;
+  let message;
+  if (id === 'escape') {
+    battle.status = 'escaped';
+    message = '伙伴听从指令，脱离了对战。';
+  } else {
+    const player = side === 'player';
+    const skill = SKILLS[id];
+    const damage = player ? Math.round(skill.power * damageMultiplier(db))
+      : evaded ? 0 : Math.max(0, (battle.kind === 'spar' ? Math.round(skill.power * 0.5) : battle.enemy.power) - guard);
+    const hp = player ? 'enemyHp' : 'hp';
+    battle[hp] = Math.max(0, battle[hp] - damage);
+    message = evaded ? '伙伴闪开了「' + skill.name + '」！'
+      : (player ? currentMonster(state).name : battle.enemy.name) + '使出「' + skill.name + '」，造成 ' + damage + ' 点伤害。';
+    if (!battle[hp]) message += finishFight(state, player ? 'won' : 'lost');
+  }
+  battle.turn++;
+  battle.lastAction = null;
+  battle.log.push(message);
 }
 
 export function act(state, { mode = 'free', skillId, command, features, db } = {}) {
@@ -286,14 +320,7 @@ export function act(state, { mode = 'free', skillId, command, features, db } = {
   let enemyDamage = 0;
   let enemySkillId = null;
   if (battle.enemyHp === 0) {
-    battle.status = 'won';
-    if (battle.kind === 'wild') {
-      state.wallet += 1;
-      state.wins += 1;
-      messages.push('训练家获得了 1 点灵感。');
-    } else {
-      messages.push('伙伴切磋结束。');
-    }
+    messages.push(finishFight(state, 'won'));
   } else if (battle.status === 'active') {
     enemySkillId = pick(battle.enemy.skills);
     const enemySkill = SKILLS[enemySkillId];
@@ -304,11 +331,9 @@ export function act(state, { mode = 'free', skillId, command, features, db } = {
       ? `${monster.name}闪开了${battle.enemy.name}的「${enemySkill.name}」。`
       : `${battle.enemy.name}用「${enemySkill.name}」反击，造成 ${enemyDamage} 点伤害。`);
     if (battle.hp === 0) {
-      battle.status = 'lost';
-      messages.push(`${monster.name}回到营地休息。`);
+      messages.push(finishFight(state, 'lost'));
     }
   }
-  if (state.stage === 'first-battle' && (battle.status === 'won' || battle.status === 'lost')) state.stage = 'camp';
   battle.log.push(`第 ${battle.turn} 回合 · ${messages.join(' ')}`);
   battle.lastAction = { skillId: choice.skillId, enemySkillId, matched, damage, enemyDamage, action, evaded };
   return { ...battle.lastAction, multiplier, score: choice.score };

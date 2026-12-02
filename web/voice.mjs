@@ -247,7 +247,7 @@ async function captureRobot({ signal, onReady, onLevel, consume }) {
             for (let i = 0; i < part.length; i++) part[i] = bytes.getInt16(offset + 2 * i, true) / 32768;
             const amplitude = rms(part);
             onLevel?.(estimateDb(amplitude));
-            handle(part, amplitude);
+            handle(part, amplitude, performance.now() - (bytes.byteLength - offset) / (2 * sampleRate) * 1000);
           }
         } else if (performance.now() - lastAudio > 5000) {
           throw new Error("小方麦克风阵列尚未返回声音，请重新开启麦克风。");
@@ -267,8 +267,13 @@ async function captureRobot({ signal, onReady, onLevel, consume }) {
   }
 }
 
+let lastRobotCapture = Promise.resolve();
 async function capture(options) {
-  if (globalThis.location?.origin === "https://appassets.androidplatform.net") return captureRobot(options);
+  if (globalThis.location?.origin === "https://appassets.androidplatform.net") {
+    const next = lastRobotCapture.then(() => captureRobot(options));
+    lastRobotCapture = next.catch(() => {});
+    return next;
+  }
   const { signal, onReady, onLevel, consume } = options;
   const Audio = globalThis.AudioContext || globalThis.webkitAudioContext;
   const media = globalThis.navigator?.mediaDevices;
@@ -313,7 +318,7 @@ async function capture(options) {
         const amplitude = rms(data);
         try {
           onLevel?.(estimateDb(amplitude));
-          handle(data, amplitude);
+          handle(data, amplitude, lastData - 1000 * data.length / ctx.sampleRate);
         } catch (error) {
           reject(error);
         }
@@ -373,7 +378,7 @@ export function segmentSpeech(sampleRate, { onSpeech, onAudio, onMiss }) {
     chunks = [];
     length = voiced = quiet = 0;
   }
-  return (data, amplitude = rms(data)) => {
+  return (data, amplitude = rms(data), at = performance.now()) => {
     const threshold = Math.max(0.0035, noise * (chunks.length ? 2 : 3.2));
     const loud = amplitude >= threshold;
     if (waitForGap) {
@@ -388,7 +393,7 @@ export function segmentSpeech(sampleRate, { onSpeech, onAudio, onMiss }) {
         noise += 0.04 * (amplitude - noise);
         return;
       }
-      onSpeech?.();
+      onSpeech?.(at);
       chunks = [...preRoll];
       length = chunks.reduce((n, chunk) => n + chunk.length, 0);
     }
@@ -422,9 +427,9 @@ export function listenCommands({ signal, onStatus, onLevel, onRecord, onMiss }) 
   return capture({
     signal, onLevel, onReady: () => onStatus?.("listening"),
     consume(sampleRate, resolve, reject) {
-      let processing = false;
+      let processing = false, onset;
       const handle = segmentSpeech(sampleRate, {
-        onSpeech: () => onStatus?.("speech"),
+        onSpeech: at => { onset = at; onStatus?.("speech", at); },
         onMiss: text => { onMiss?.(text); onStatus?.("listening"); },
         onAudio(pcm) {
           let result;
@@ -434,7 +439,7 @@ export function listenCommands({ signal, onStatus, onLevel, onRecord, onMiss }) 
           onStatus?.("processing");
           Promise.resolve().then(() => {
             if (signal?.aborted) return false;
-            return onRecord(result);
+            return onRecord({...result, onset});
           }).then(keepGoing => {
             if (keepGoing === false) { resolve(); return; }
             processing = false;
@@ -442,8 +447,8 @@ export function listenCommands({ signal, onStatus, onLevel, onRecord, onMiss }) 
           }, reject);
         },
       });
-      return (data, amplitude) => {
-        if (!processing && !signal?.aborted) handle(data, amplitude);
+      return (data, amplitude, at) => {
+        if (!processing && !signal?.aborted) handle(data, amplitude, at);
       };
     },
   });

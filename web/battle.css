@@ -175,3 +175,9 @@
 @keyframes echo-escape { to { transform: translateX(-60%); opacity: .15; } }
 @media (max-width: 650px) { .arena-skills { padding: 9px 13px; gap: 9px; } }
 @media (prefers-reduced-motion: reduce) { .battler__evade, .battler__escape { animation: none; } }
+
+.live-phases { display:flex; flex-wrap:wrap; gap:.75em; font-weight:700; }
+.live-phases [data-phase=enemy] { color:#f3c980; }
+.battler.winding::after { content:attr(data-phase); position:absolute; bottom:73%; left:6%; z-index:3; color:#201b13; background:#ffdd8c; border-radius:6px; padding:3px 8px; white-space:nowrap; font-weight:bold; }
+.battler.winding .battler__figure { filter:drop-shadow(0 0 6px #ffca62); transform:translateY(3%) scale(.97); }
+.battler.recovering .battler__figure { opacity:.78; }

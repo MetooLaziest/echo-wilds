@@ -74,7 +74,9 @@ def valid_chest_state(state):
     if state is None:
         return True
     required = {"player", "enemy", "turn", "status", "kind", "message"}
-    if not isinstance(state, dict) or not required <= state.keys() <= required | {"lastAction", "playerSkills"}:
+    if not isinstance(state, dict) or not required <= state.keys() <= required | {"lastAction", "playerSkills", "realtime"}:
+        return False
+    if "realtime" in state and type(state["realtime"]) is not bool:
         return False
     skills = ("tackle", "bramble", "tumble", "ripple", "brace", "gust", "chime")
     if "playerSkills" in state:

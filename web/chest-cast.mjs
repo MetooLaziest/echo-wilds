@@ -27,7 +27,7 @@ async function battleSnapshot(state) {
     fighter(battle.enemy, battle.enemyHp, battle.enemy.maxHp)
   ]);
   return {player, enemy, playerSkills:[...currentMonster(state).skills],
-    lastAction:battle.lastAction ?? null, kind:battle.kind, status:battle.status,
+    realtime:battle.mode === "command", lastAction:battle.lastAction ?? null, kind:battle.kind, status:battle.status,
     turn:battle.turn, message:battle.log.at(-1)};
 }
 
