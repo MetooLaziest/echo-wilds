@@ -5,6 +5,7 @@ import { mountBattle } from './battle.mjs';
 import { mountCreator } from './creator.mjs';
 import { mountTraining } from './training.mjs';
 import { openCamp } from './storage.mjs';
+import { mountChestCast, portraitThumbnail } from './chest-cast.mjs';
 import { icon, escapeHtml as esc, tag, art, pageHead, places } from './ui.mjs';
 
 const routes = [
@@ -14,6 +15,7 @@ const routes = [
 const nav = document.querySelector('#nav');
 const main = document.querySelector('main');
 let state, revision, transact, pageController, toastTimer;
+let chestCast;
 const currentRoute = () => location.hash.slice(1) || 'camp';
 
 function notice(message) {
@@ -31,6 +33,7 @@ async function commit(change) {
     const saved = await transact(revision, change);
     state = saved.state;
     revision = saved.revision;
+    chestCast?.changed();
     return state;
   } catch (error) {
     if (error.name === 'QuotaExceededError') throw new Error('浏览器存储空间不足，本次操作保存失败。');
@@ -94,15 +97,7 @@ function mountCamp({main: view, signal}) {
 async function downloadPartner(m) {
   const card = {format:'echo-wilds-partner',version:1,id:m.id,name:m.name,preset:m.preset,skills:m.skills};
   if (m.image) {
-    const portrait = new Image();
-    portrait.src = art(m);
-    await portrait.decode();
-    const canvas = document.createElement('canvas');
-    const scale = Math.min(1, 256 / Math.max(portrait.width, portrait.height));
-    canvas.width = Math.max(1, Math.round(portrait.width * scale));
-    canvas.height = Math.max(1, Math.round(portrait.height * scale));
-    canvas.getContext('2d').drawImage(portrait, 0, 0, canvas.width, canvas.height);
-    card.image = canvas.toDataURL('image/webp', 0.88);
+    card.image = await portraitThumbnail(m);
   }
   const url = URL.createObjectURL(new Blob([JSON.stringify(card,null,2)],{type:'application/json'}));
   const a = document.createElement('a');
@@ -159,6 +154,7 @@ try {
   const saved = await transact(null,null);
   state = saved.state;
   revision = saved.revision;
+  chestCast = mountChestCast(() => state, notice);
   render();
   window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0);main.focus({preventScroll:true});});
   window.addEventListener('pagehide',()=>pageController?.abort());

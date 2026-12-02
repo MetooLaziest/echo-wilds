@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111622">
+  <title>回声原野 · 胸屏观战</title>
+  <link rel="icon" href="../mark.svg">
+  <link rel="stylesheet" href="./chest.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><img src="../mark.svg" alt=""><span>ECHO WILDS</span></div>
+    <span class="connection" id="connection" role="status">正在连接营地</span>
+  </header>
+  <main>
+    <section id="waiting" aria-labelledby="waiting-title">
+      <div class="waiting-copy"><p>回声原野</p><h1 id="waiting-title">等待伙伴出战</h1>
+        <p id="waiting-instruction">在训练家营地开启一场对战。</p></div>
+    </section>
+    <section id="battle" aria-label="对战实况" hidden>
+      <div class="field">
+        <section class="meter enemy-meter">
+          <span id="enemy-label" class="side-label">野生怪兽</span>
+          <h2 id="enemy-name"></h2>
+          <div class="health"><b>HP</b><div class="bar"><i id="enemy-bar"></i></div><span id="enemy-hp"></span></div>
+        </section>
+        <div class="fighter enemy"><img id="enemy-art" alt=""></div>
+        <div class="fighter player"><img id="player-art" alt=""></div>
+        <section class="meter player-meter">
+          <span class="side-label">出战伙伴</span>
+          <h2 id="player-name"></h2>
+          <div class="health"><b>HP</b><div class="bar"><i id="player-bar"></i></div><span id="player-hp"></span></div>
+        </section>
+      </div>
+      <div class="report" aria-live="polite">
+        <div class="turn"><span id="result">对战中</span><strong id="turn">第 1 回合</strong></div>
+        <p id="message"></p>
+      </div>
+    </section>
+  </main>
+  <noscript>请在胸屏浏览器中启用 JavaScript 以同步战况。</noscript>
+  <script src="./viewer.js"></script>
+</body>
+</html>

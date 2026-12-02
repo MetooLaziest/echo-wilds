@@ -63,6 +63,10 @@ ECHO_DIFFUSION_URL=http://127.0.0.1:7860 python3 server.py
 
 这是异步切磋，对手由游戏控制。你也可以在本地选择营地里的第二只伙伴作为对手。切磋不发放灵感，赢得野外战斗才能获得灵感。
 
+## 小方胸屏测试
+
+小方 RK3568 主显示器可以离线演示，也可作为实时战斗屏。安装[胸屏测试 APK](dist/echo-wilds-chest-debug.apk)后，直接启动即可观看三场循环对战。需要自己发令时，在 Mac 的游戏页脚开启「投放到小方胸屏」。[安装、USB 和 Orin 内网联调步骤](android/chest-viewer/README.md)涵盖开始、模式切换与退出。[查看真机画面](docs/xiaofang-live.webp)。
+
 ## 开发与验证
 
 - `server.py` 提供静态站点、预设查询和文生图适配。
