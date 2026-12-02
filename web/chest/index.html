@@ -7,6 +7,7 @@
   <title>回声原野 · 胸屏观战</title>
   <link rel="icon" href="../mark.svg">
   <link rel="stylesheet" href="./chest.css">
+  <link rel="stylesheet" href="../effects.css">
 </head>
 <body>
   <header class="topbar">
@@ -27,10 +28,12 @@
         </section>
         <div class="fighter enemy"><img id="enemy-art" alt=""></div>
         <div class="fighter player"><img id="player-art" alt=""></div>
+        <div id="field-effects" aria-hidden="true"></div>
         <section class="meter player-meter">
           <span class="side-label">出战伙伴</span>
           <h2 id="player-name"></h2>
           <div class="health"><b>HP</b><div class="bar"><i id="player-bar"></i></div><span id="player-hp"></span></div>
+          <div class="fighter-skills" id="player-skills" hidden></div>
         </section>
       </div>
       <div class="report" aria-live="polite">
@@ -40,6 +43,7 @@
     </section>
   </main>
   <noscript>请在胸屏浏览器中启用 JavaScript 以同步战况。</noscript>
+  <script src="../effects.js"></script>
   <script src="./viewer.js"></script>
 </body>
 </html>

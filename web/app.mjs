@@ -1,17 +1,13 @@
 import {
-  currentMonster, selectMonster, startBattle, SKILLS, WILDS
+  chooseStarter, currentMonster, selectMonster, CREATION_COST, WILDS
 } from './game.mjs';
 import { mountBattle } from './battle.mjs';
-import { mountCreator } from './creator.mjs';
 import { mountTraining } from './training.mjs';
 import { openCamp } from './storage.mjs';
 import { mountChestCast, portraitThumbnail } from './chest-cast.mjs';
 import { icon, escapeHtml as esc, tag, art, pageHead, places } from './ui.mjs';
 
-const routes = [
-  ['camp', 'camp', '训练家营地'], ['creator', 'spark', '怪兽工坊'],
-  ['training', 'mic', '语音训练'], ['battle', 'compass', '野外对战'],
-];
+const labels = {choose:'选择初始伙伴',camp:'训练家营地',roster:'我的伙伴',training:'语音训练',battle:'野外挑战'};
 const nav = document.querySelector('#nav');
 const main = document.querySelector('main');
 let state, revision, transact, pageController, toastTimer;
@@ -29,69 +25,82 @@ function go(route) {
   else location.hash = route;
 }
 async function commit(change) {
+  const originatingPage = pageController;
   try {
     const saved = await transact(revision, change);
     state = saved.state;
     revision = saved.revision;
     chestCast?.changed();
+    if (pageController !== originatingPage) render();
     return state;
   } catch (error) {
     if (error.name === 'QuotaExceededError') throw new Error('浏览器存储空间不足，本次操作保存失败。');
     throw error;
   }
 }
-function head(iconName,title,extra='') {
-  return '<div class="panelhead"><div class="heading">'+icon(iconName)+'<h2>'+title+'</h2></div>'+extra+'</div>';
-}
-function link(to, text) {
-  return '<a class="textbtn" href="#'+to+'">'+text+icon('chevron')+'</a>';
-}
-function showHelp() {
-  document.querySelector('#dialog-body').innerHTML = '<h2>第一次出发</h2><p>营地里的苔耳狐会陪你完成第一场战斗。前往萤光林地，选「自由模式」让伙伴自己出招。</p><p>胜利后可用灵感学习技能。在语音训练里为技能录下口令，下次出战时就能喊它的名字，让它使出那一招。</p>';
-  document.querySelector('#help').showModal();
-}
-document.querySelector('#close-help').onclick = () => document.querySelector('#help').close();
 document.querySelector('.skip').onclick = event => {
   event.preventDefault();
   main.focus();
 };
 
-function mountCamp({main: view, signal}) {
-  const m = currentMonster(state);
-  const busy = state.battle?.status === 'active';
-  const bindings = m.skills.filter(id => m.training[id]?.length).length;
+function mountChoose({main:view,signal}) {
+  let chosen;
   view.innerHTML = `
-    <section class="hero" aria-labelledby="welcome"><div class="hero-content">
-      <div class="kicker">${icon('wave')} TRAINER CAMP</div>
-      <h1 id="welcome">回声原野</h1><p>创造你的怪兽，用声音与它并肩作战。</p>
-      <div class="actions"><a class="btn primary" href="#battle">${icon('compass')}${busy?'继续对战':'探索原野'}</a>
-      <a class="btn outline" href="#creator">${icon('plus')}创造怪兽</a></div></div>
-      <span class="location">${icon('pin')}信风谷 · 暮色营地</span></section>
-    <div class="dashboard">
-      <section class="panel">${head('paw','出战伙伴',link('roster','我的伙伴'))}
-        <div class="partner"><img class="partner-art" src="${art(m)}" alt="${esc(m.name)}的立绘">
-          <div><h3 class="mon-name">${esc(m.name)}</h3>${tag(m.preset)}
-            <div class="smallstat">已学技能 <b>${m.skills.length}</b><span>·</span>灵感 <b>${m.insight}</b></div>
-            <div class="chips" style="margin-top:9px">${m.skills.slice(0,3).map(id=>'<span class="chip">'+esc(SKILLS[id].name)+'</span>').join('')}</div>
-          </div></div>
-        <div class="panel-foot"><span class="caption">${icon('wave')} &nbsp;已绑定 ${bindings} / ${m.skills.length} 项口令</span>${link('training','前往训练')}</div>
-      </section>
-      <section class="panel">${head('radar','野外目击',link('battle','进入原野'))}
-        <div class="wild-list">${WILDS.map(w=>`<button class="wild-row" data-wild="${w.id}" aria-label="前往${places[w.preset]}寻找${w.name}"><img src="${art(w)}" alt=""><span><strong>${esc(w.name)}</strong><small>${places[w.preset]}</small></span>${tag(w.preset)}${icon('chevron')}</button>`).join('')}</div>
-      </section>
+    <section class="selection" aria-labelledby="first-title">
+      <div class="selection-intro">
+        <span class="kicker">${icon('wave')} FIRST ENCOUNTER</span>
+        <h1 id="first-title">选择你的<br><em>初始伙伴</em></h1>
+        <p>三只怪兽都只会一招「撞击」。选一只同行，亲口教它听懂第一句口令。</p>
+        <div class="selection-confirm">
+          <span id="candidate-name" aria-live="polite">请选择一只怪兽</span>
+          <button type="button" id="choose-start" class="btn primary" disabled>开始训练 ${icon('arrow')}</button>
+        </div>
+      </div>
+      <div class="triangle" role="group" aria-label="三选一">
+        <div class="triangle-line" aria-hidden="true"></div>
+        ${WILDS.map(w=>`<button type="button" class="starter-card" data-starter="${w.preset}" aria-pressed="false">
+          <img src="${art(w)}" alt=""><div><strong>${esc(w.name)}</strong>${tag(w.preset)}</div>
+        </button>`).join('')}
+      </div>
+    </section>`;
+  const confirm = view.querySelector('#choose-start');
+  const pickers = [...view.querySelectorAll('[data-starter]')];
+  for (const picker of pickers) picker.onclick = () => {
+    chosen = WILDS.find(w=>w.preset===picker.dataset.starter);
+    for (const option of pickers) option.setAttribute('aria-pressed',String(option===picker));
+    view.querySelector('#candidate-name').textContent = chosen.name+' · '+places[chosen.preset];
+    confirm.disabled=false;
+  };
+  confirm.onclick = async () => {
+    if (!chosen || confirm.disabled) return;
+    confirm.disabled=true;
+    for (const picker of pickers) picker.disabled = true;
+    try {
+      await commit(s=>chooseStarter(s,chosen.preset));
+      if (!signal.aborted) go('training');
+    } catch (error) {
+      notice(error.message);
+      for (const picker of pickers) picker.disabled = false;
+      confirm.disabled=false;
+    }
+  };
+}
+
+function mountCamp({main:view}) {
+  const m = currentMonster(state);
+  view.innerHTML = `
+    <section class="camp-banner"><div>
+      <div class="kicker">${icon('camp')} TRAINER CAMP</div>
+      <h1>训练家营地</h1><div class="camp-partner"><img src="${art(m)}" alt="">
+      <div><span>出战伙伴</span><strong>${esc(m.name)}</strong></div>${tag(m.preset)}</div>
+    </div><span class="location">${icon('pin')} 信风谷</span></section>
+    <div class="camp-actions">
+      <a class="camp-option fight" href="#battle">${icon('sword')}<h2>${state.battle?.status==='active'?'继续挑战':'挑战'}</h2><p>前往野外，与怪兽交手。</p><span class="option-arrow">${icon('arrow')}</span></a>
+      <a class="camp-option practice" href="#training">${icon('mic')}<h2>训练</h2><p>${state.lesson?'继续上次的语音训练。':'用灵感学习招式，练习语音口令。'}</p><span class="option-arrow">${icon('arrow')}</span></a>
+      <div class="camp-option shop" aria-disabled="true">${icon('book')}<h2>商店 <small>暂未开放</small></h2><p>新怪兽与装饰将在这里出现。<br>创造新伙伴需 ${CREATION_COST} 灵感，功能暂未开放。</p></div>
     </div>
-    <div class="camp-summary"><span>${icon('book')} 原野手记</span><span>已目击 <b>${state.seen.length} / ${WILDS.length}</b></span><span>野外胜场 <b>${state.wins}</b></span>
-    <button class="textbtn" id="guide">${icon('help')} 游玩指南</button></div>`;
-  view.querySelector('#guide').onclick = showHelp;
-  for (const button of view.querySelectorAll('[data-wild]')) {
-    button.onclick = async () => {
-      button.disabled = true;
-      try {
-        if (!busy) await commit(s => startBattle(s,button.dataset.wild));
-        if (!signal.aborted) go('battle');
-      } catch (error) {notice(error.message); button.disabled = false;}
-    };
-  }
+    <div class="camp-summary"><span>${icon('spark')} 我的灵感 <b>${state.wallet}</b></span><span>野外胜场 <b>${state.wins}</b></span>
+      <a class="textbtn" href="#roster">伙伴档案 ${icon('chevron')}</a></div>`;
 }
 
 async function downloadPartner(m) {
@@ -113,10 +122,10 @@ function mountRoster({main:view, signal}) {
       <article class="panel"><img class="card-img" src="${art(m)}" alt="${esc(m.name)}">
         <div class="card-name"><h2>${esc(m.name)}</h2>${tag(m.preset)}</div>
         <p class="caption">${esc(m.description)}</p>
-        <div class="smallstat">技能 <b>${m.skills.length}</b> · 灵感 <b>${m.insight}</b></div>
+        <div class="smallstat">已学技能 <b>${m.skills.length}</b></div>
         <div class="actions"><button class="btn small ${m.id===state.activeId?'outline':'primary'}" data-select="${i}" ${m.id===state.activeId?'disabled':''}>${m.id===state.activeId?'当前出战':'设为出战'}</button>
         <button class="btn small outline" data-export="${i}">${icon('download')}导出伙伴卡</button></div>
-      </article>`).join('')+'</div><div class="actions"><a class="btn outline" href="#creator">'+icon('plus')+'创造新伙伴</a></div>';
+      </article>`).join('')+'</div>';
   view.onclick = async event => {
     const select = event.target.closest('[data-select]');
     const exp = event.target.closest('[data-export]');
@@ -137,20 +146,22 @@ function render() {
   const controller = new AbortController();
   pageController = controller;
   const route = currentRoute();
-  const views = {camp:mountCamp,roster:mountRoster,training:mountTraining,creator:mountCreator,battle:mountBattle};
-  const page = Object.hasOwn(views,route) ? route : 'camp';
-  nav.innerHTML = routes.map(([target,shape,label])=>{
-    const selected = target === (page === 'roster' ? 'camp' : page);
-    return `<a href="#${target}" class="${selected?'active':''}" ${selected?'aria-current="page"':''}>${icon(shape)}${label}</a>`;
-  }).join('');
+  const views = {choose:mountChoose,camp:mountCamp,roster:mountRoster,training:mountTraining,battle:mountBattle};
+  let page = ['camp','training','roster','battle'].includes(route) ? route : 'camp';
+  if (state.stage==='choose') page = 'choose';
+  if (state.stage==='starter-training') page = 'training';
+  if (state.stage==='first-battle') page = 'battle';
+  nav.innerHTML = state.stage==='camp' && page!=='camp' ? '<a href="#camp">'+icon('camp')+'返回营地</a>' : '';
+  document.querySelector('#nav-scene').textContent = labels[page];
   const view = document.createElement('div');
   main.replaceChildren(view);
   const context = {main:view,state,commit,go,notice,signal:controller.signal};
   Promise.resolve(views[page](context)).catch(error=>notice(error.message));
-  document.title = (routes.find(([id])=>id===page)?.[2] ?? '我的伙伴')+' · 回声原野';
+  document.title = labels[page]+' · 回声原野';
 }
 try {
-  transact = await openCamp();
+  const trial = new URLSearchParams(location.search).get('slot') === 'first-steps';
+  transact = await openCamp(trial ? 'first-steps' : 'active');
   const saved = await transact(null,null);
   state = saved.state;
   revision = saved.revision;

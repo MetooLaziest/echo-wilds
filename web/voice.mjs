@@ -189,7 +189,7 @@ function captureError(error) {
   return messages[error?.name] ? new Error(messages[error.name]) : error;
 }
 
-export async function recordCommand({ signal, onReady, onLevel } = {}) {
+async function capture({ signal, onReady, onLevel, consume }) {
   const Audio = globalThis.AudioContext || globalThis.webkitAudioContext;
   const media = globalThis.navigator?.mediaDevices;
   if (signal?.aborted) throw new DOMException("已取消录音", "AbortError");
@@ -225,29 +225,33 @@ export async function recordCommand({ signal, onReady, onLevel } = {}) {
     await Promise.race([ready, interrupted]);
     source = ctx.createMediaStreamSource(stream);
     node = new AudioWorkletNode(ctx, "echo-command-capture", { channelCount: 1 });
-    const pcm = new Float32Array(Math.round(ctx.sampleRate * captureSeconds));
-    let used = 0;
-    const finished = new Promise(resolve => {
+    let lastData = performance.now();
+    const finished = new Promise((resolve, reject) => {
+      const handle = consume(ctx.sampleRate, resolve, reject);
       node.port.onmessage = ({ data }) => {
-        const count = Math.min(data.length, pcm.length - used);
-        pcm.set(data.subarray(0, count), used);
-        used += count;
-        onLevel?.(estimateDb(rms(data)));
-        if (used === pcm.length) resolve();
+        lastData = performance.now();
+        const amplitude = rms(data);
+        try {
+          onLevel?.(estimateDb(amplitude));
+          handle(data, amplitude);
+        } catch (error) {
+          reject(error);
+        }
       };
     });
     node.onprocessorerror = lostInput;
     source.connect(node);
     node.connect(ctx.destination); // Worklet output is silent.
     onReady?.();
-    timeout = setTimeout(() => interrupt(new Error("麦克风未及时返回声音，请检查设备后重试。")), 5500);
-    await Promise.race([finished, interrupted]);
-    return analyzeCommand(pcm, ctx.sampleRate);
+    timeout = setInterval(() => {
+      if (performance.now() - lastData > 5000) lostInput();
+    }, 1500);
+    return await Promise.race([finished, interrupted]);
   } catch (error) {
     throw captureError(error);
   } finally {
     closed = true;
-    clearTimeout(timeout);
+    clearInterval(timeout);
     signal?.removeEventListener("abort", abort);
     endedTrack?.removeEventListener("ended", lostInput);
     stopTracks(stream);
@@ -259,4 +263,107 @@ export async function recordCommand({ signal, onReady, onLevel } = {}) {
     }
     await ctx.close().catch(() => {});
   }
+}
+
+export function recordCommand({ signal, onReady, onLevel } = {}) {
+  return capture({
+    signal, onReady, onLevel,
+    consume(sampleRate, resolve) {
+      const pcm = new Float32Array(Math.round(sampleRate * captureSeconds));
+      let used = 0;
+      return data => {
+        const count = Math.min(data.length, pcm.length - used);
+        pcm.set(data.subarray(0, count), used);
+        used += count;
+        if (used === pcm.length) resolve(analyzeCommand(pcm, sampleRate));
+      };
+    },
+  });
+}
+
+// A short pre-roll keeps initial consonants. Pauses within a word do not end
+// it: the speaker must pause for at least 360 ms before the next command.
+export function segmentSpeech(sampleRate, { onSpeech, onAudio, onMiss }) {
+  const preRoll = [];
+  let chunks = [], length = 0, voiced = 0, quiet = 0, noise = 0.001;
+  let waitForGap = false;
+  function reset() {
+    preRoll.length = 0;
+    chunks = [];
+    length = voiced = quiet = 0;
+  }
+  return (data, amplitude = rms(data)) => {
+    const threshold = Math.max(0.0035, noise * (chunks.length ? 2 : 3.2));
+    const loud = amplitude >= threshold;
+    if (waitForGap) {
+      quiet = loud ? 0 : quiet + data.length;
+      if (quiet >= sampleRate * 0.36) { waitForGap = false; reset(); }
+      return;
+    }
+    if (!chunks.length) {
+      if (!loud) {
+        preRoll.push(data);
+        if (preRoll.length > 3) preRoll.shift();
+        noise += 0.04 * (amplitude - noise);
+        return;
+      }
+      onSpeech?.();
+      chunks = [...preRoll];
+      length = chunks.reduce((n, chunk) => n + chunk.length, 0);
+    }
+    chunks.push(data);
+    length += data.length;
+    if (loud) { voiced += data.length; quiet = 0; }
+    else quiet += data.length;
+    if (quiet >= sampleRate * 0.36) {
+      if (voiced >= sampleRate * 0.12) {
+        const pcm = new Float32Array(length);
+        let offset = 0;
+        for (const chunk of chunks) { pcm.set(chunk, offset); offset += chunk.length; }
+        onAudio(pcm);
+      } else onMiss?.("声音太短，请完整说出口令。");
+      reset();
+    } else if (length >= sampleRate * 3.5) {
+      // A steady fan can start a false segment before a quiet ambient floor
+      // is known. Re-estimate from the tail so normal room noise can re-arm
+      // the listener even if the microphone never reaches digital silence.
+      const tail = chunks.slice(-12).map(chunk => rms(chunk)).sort((a, b) => a - b);
+      noise = Math.min(0.035, Math.max(noise, tail[Math.floor(tail.length / 4)]));
+      reset();
+      waitForGap = true;
+      onMiss?.("请停顿半秒，再说一句简短的口令。");
+    }
+  };
+}
+
+/** Resolves when onRecord returns false, or rejects on abort/device failure. */
+export function listenCommands({ signal, onStatus, onLevel, onRecord, onMiss }) {
+  return capture({
+    signal, onLevel, onReady: () => onStatus?.("listening"),
+    consume(sampleRate, resolve, reject) {
+      let processing = false;
+      const handle = segmentSpeech(sampleRate, {
+        onSpeech: () => onStatus?.("speech"),
+        onMiss: text => { onMiss?.(text); onStatus?.("listening"); },
+        onAudio(pcm) {
+          let result;
+          try { result = analyzeCommand(pcm, sampleRate); }
+          catch (error) { onMiss?.(error.message); onStatus?.("listening"); return; }
+          processing = true;
+          onStatus?.("processing");
+          Promise.resolve().then(() => {
+            if (signal?.aborted) return false;
+            return onRecord(result);
+          }).then(keepGoing => {
+            if (keepGoing === false) { resolve(); return; }
+            processing = false;
+            if (!signal?.aborted) onStatus?.("listening");
+          }, reject);
+        },
+      });
+      return (data, amplitude) => {
+        if (!processing && !signal?.aborted) handle(data, amplitude);
+      };
+    },
+  });
 }

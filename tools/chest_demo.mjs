@@ -1,8 +1,10 @@
-// Bake genuine free-mode battles into the APK so old Android WebViews can play them offline.
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+// Bake turns using the same rules as the live game. No network or module
+// loading is needed when the old Android WebView plays the tape from the APK.
+import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { act, currentMonster, newGame, startBattle, WILDS } from '../web/game.mjs';
+import { act, addLessonTemplate, attemptLesson, chooseStarter, currentMonster, endBattle, newGame,
+  startBattle, startLesson, WILDS } from '../web/game.mjs';
 
 const root = fileURLToPath(new URL('../web/', import.meta.url));
 if (!process.argv[2]) throw new Error('Usage: node tools/chest_demo.mjs OUTPUT_DIRECTORY');
@@ -15,25 +17,42 @@ try {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 0x100000000;
   };
-  for (const preset of ['crag', 'tide', 'grove']) {
-    const game = newGame();
-    const player = currentMonster(game);
-    const battle = startBattle(game, preset);
-    const frame = () => ({
-      player:{name:player.name,preset:player.preset,hp:battle.hp,maxHp:battle.maxHp},
-      enemy:{name:battle.enemy.name,preset,hp:battle.enemyHp,maxHp:battle.enemy.maxHp},
-      kind:battle.kind,status:battle.status,turn:battle.turn,message:battle.log.at(-1)
-    });
-    frames.push(frame());
-    while (battle.status === 'active') {
-      act(game, {mode:'free'});
-      frames.push(frame());
+  const game = newGame();
+  const player = chooseStarter(game, 'grove');
+  // Deterministic acoustic reference for the baked demonstration only.
+  const reference = Array.from({length:8}, () => [1, ...Array(15).fill(0)]);
+  addLessonTemplate(game, reference);
+  for (const preset of ['crag', 'grove', 'tide']) {
+    if (preset !== 'crag') {
+      startLesson(game, preset === 'grove' ? 'bramble' : 'gust');
+      addLessonTemplate(game, reference);
+      for (let i = 0; i < 5; i++) attemptLesson(game, reference);
     }
+    const battle = startBattle(game, preset);
+    function snapshot() {
+      frames.push({
+        player:{name:player.name,preset:player.preset,hp:battle.hp,maxHp:battle.maxHp},
+        enemy:{name:battle.enemy.name,preset,hp:battle.enemyHp,maxHp:battle.enemy.maxHp},
+        playerSkills:[...player.skills], lastAction:battle.lastAction,
+        kind:battle.kind,status:battle.status,turn:battle.turn,message:battle.log.at(-1)
+      });
+    }
+    snapshot();
+    while (battle.status === 'active') {
+      if (battle.turn === 1) act(game, {mode:'tactic', command:'dodge'});
+      else if (preset === 'tide' && battle.turn === 3) act(game, {mode:'tactic', command:'escape'});
+      else act(game, {mode:'command', skillId:player.skills.at(-1), features:reference, db:65});
+      snapshot();
+    }
+    endBattle(game);
   }
 } finally { Math.random = originalRandom; }
 
-const assets = ['mark.svg', 'chest/chest.css', 'chest/viewer.js', 'art/arena.webp',
-  'art/valley.webp', 'art/grove-back.webp', ...WILDS.map(w => 'art/'+w.preset+'-front.webp')];
+const sheets = (await readdir(join(root, 'art/fx'))).filter(name => name.endsWith('.png'));
+if (!sheets.length) throw new Error('No skill animation sheets were found');
+const assets = ['mark.svg', 'effects.js', 'effects.css', 'art/fx/LICENSE', 'art/fx/NOTICE.md', 'chest/chest.css', 'chest/viewer.js', 'art/arena.webp',
+  'art/valley.webp', 'art/grove-back.webp', ...WILDS.map(w => 'art/'+w.preset+'-front.webp'),
+  ...sheets.map(name => 'art/fx/'+name)];
 for (const asset of assets) {
   const target = join(destination, asset);
   await mkdir(dirname(target), {recursive:true});

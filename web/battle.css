@@ -160,3 +160,18 @@
 @media (prefers-reduced-motion: reduce) {
   .battler__hit { animation: none; }
 }
+
+.arena-effects { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 2; }
+.arena-skills { display: flex; align-items: baseline; gap: 14px; padding: 10px 24px; border-top: 1px solid var(--line); }
+.arena-skills > strong { flex: none; font-size: 12px; color: var(--muted); }
+.arena-tactics, .arena-bindings { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.arena-bindings { gap: 14px; margin-top: 14px; }
+.arena-bindings .textbtn { color: var(--purple); }
+.arena-controls[inert] { opacity: .76; }
+.battler--player .battler__hit { animation-delay: 0s; }
+.battler__evade { animation: echo-evade .61s ease-in-out both; }
+.battler__escape { animation: echo-escape .6s ease-in both; }
+@keyframes echo-evade { 20%, 75% { transform: translate(-25%, -10%); } }
+@keyframes echo-escape { to { transform: translateX(-60%); opacity: .15; } }
+@media (max-width: 650px) { .arena-skills { padding: 9px 13px; gap: 9px; } }
+@media (prefers-reduced-motion: reduce) { .battler__evade, .battler__escape { animation: none; } }

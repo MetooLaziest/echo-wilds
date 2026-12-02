@@ -73,10 +73,27 @@ def valid_fighter(fighter):
 def valid_chest_state(state):
     if state is None:
         return True
-    return (isinstance(state, dict)
-            and state.keys() == {"player", "enemy", "turn", "status", "kind", "message"}
-            and valid_fighter(state["player"]) and valid_fighter(state["enemy"])
-            and small_integer(state["turn"]) and state["status"] in ("active", "won", "lost")
+    required = {"player", "enemy", "turn", "status", "kind", "message"}
+    if not isinstance(state, dict) or not required <= state.keys() <= required | {"lastAction", "playerSkills"}:
+        return False
+    skills = ("tackle", "bramble", "tumble", "ripple", "brace", "gust", "chime")
+    if "playerSkills" in state:
+        known = state["playerSkills"]
+        if not isinstance(known, list) or not 1 <= len(known) <= len(skills) or any(id_ not in skills for id_ in known):
+            return False
+    move = state.get("lastAction")
+    if move is not None:
+        if not isinstance(move, dict) or move.keys() != {"skillId", "enemySkillId", "action", "matched", "evaded", "damage", "enemyDamage"}:
+            return False
+        kind = move["action"]
+        if (kind not in ("skill", "dodge", "escape")
+                or (move["skillId"] not in skills if kind == "skill" else move["skillId"] != kind)
+                or move["enemySkillId"] not in (*skills, None)
+                or type(move["matched"]) is not bool or type(move["evaded"]) is not bool
+                or not small_integer(move["damage"]) or not small_integer(move["enemyDamage"])):
+            return False
+    return (valid_fighter(state["player"]) and valid_fighter(state["enemy"])
+            and small_integer(state["turn"]) and state["status"] in ("active", "won", "lost", "escaped")
             and state["kind"] in ("wild", "spar") and isinstance(state["message"], str)
             and len(state["message"]) <= 1000)
 
@@ -235,6 +252,7 @@ class Handler(SimpleHTTPRequestHandler):
         elif path == "/api/status":
             self.send_json(200, {
                 "generationConfigured": bool(self.endpoint),
+                "creationOpen": False,
                 "presets": [{"id": key, "name": value[0]} for key, value in PRESETS.items()],
             })
         else:
@@ -272,7 +290,7 @@ class Handler(SimpleHTTPRequestHandler):
         path = self.path.partition("?")[0]
         try:
             if path == "/api/generate":
-                result = {"image": generate_image(self.endpoint, self.read_json())}
+                raise ApiError(403, "创造新怪兽暂未开放。")
             elif path in ("/api/chest/session", "/api/chest/state", "/api/chest/stop"):
                 self.check_publisher_origin()
                 data = self.read_json(MAX_CHEST_REQUEST if path.endswith("/state") else MAX_REQUEST)

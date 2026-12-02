@@ -81,6 +81,7 @@ public final class MainActivity extends Activity {
                         && uri.getPort() == 18765 && uri.getUserInfo() == null
                         && "GET".equals(request.getMethod()) && path != null
                         && (path.startsWith("/chest/") || path.startsWith("/art/")
+                            || path.equals("/effects.js") || path.equals("/effects.css")
                             || path.equals("/mark.svg") || path.equals("/api/chest/state"));
                 return allowed ? null : new WebResourceResponse("text/plain", "UTF-8",
                         403, "Forbidden", null, new ByteArrayInputStream(new byte[0]));

@@ -19,7 +19,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/classes" "$tmp/assets" "$tmp/dex" "$project/dist"
 
 node "$project/tools/chest_demo.mjs" "$tmp/assets"
-for asset in chest/index.html chest/viewer.js chest/chest.css chest/demo-state.js mark.svg art/arena.webp; do
+for asset in chest/index.html chest/viewer.js chest/chest.css chest/demo-state.js effects.js effects.css mark.svg art/arena.webp; do
   [[ -s "$tmp/assets/$asset" ]] || { echo "Missing demo asset: $asset" >&2; exit 1; }
 done
 javac --release 8 -encoding UTF-8 -classpath "$platform" -d "$tmp/classes" \

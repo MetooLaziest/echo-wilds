@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>技能动效清册 · 回声原野</title>
+  <link rel="icon" href="mark.svg"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="effects.css">
+  <style>
+    .catalog{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px}
+    .move{overflow:hidden;padding:0;text-align:left;display:block}.move:hover{border-color:var(--green)}
+    .scene{position:relative;display:block;height:128px;background:linear-gradient(#13172188,#13172270),url(art/arena.webp) 71% 55%/cover}
+    .scene>img{display:block;position:absolute;bottom:12%;left:35%;width:30%;height:78%;object-fit:contain}
+    .field-fx{position:absolute;inset:0}.movetext{display:flex;align-items:center;justify-content:space-between;padding:11px 15px}.movetext small{color:var(--muted)}
+    .return{display:inline-block;color:var(--green);font-size:14px}.credit{margin:17px 0 24px;color:var(--muted)}.credit a{text-decoration:underline}
+  </style>
+  <script defer src="effects.js"></script>
+</head>
+<body><main>
+  <a class="return" href="./">← 返回营地</a>
+  <div class="pagehead"><h1>技能动效清册</h1><p class="caption">点击动作即可重放。这里展示游戏本轮使用的 7 个攻击技能和 2 个战术动作。</p></div>
+  <div id="list" class="catalog"></div>
+  <p class="credit">图集取自 MIT 授权的 pixelfx。<a href="https://patch-gg.github.io/pixelfx/" target="_blank" rel="noopener">浏览上游全部动效 ↗</a></p>
+</main><script type="module">
+  import {SKILLS,COMMANDS} from './game.mjs';
+  const list = document.querySelector('#list');
+  for (const action of [...Object.values(SKILLS),...Object.values(COMMANDS)]) {
+    const tactical = Object.hasOwn(COMMANDS,action.id);
+    const button = document.createElement('button');
+    button.className='panel move';
+    button.innerHTML='<span class="scene"><img alt="" src="art/'+(tactical?'grove-back':'crag-front')+'.webp"><span class="field-fx"></span></span><span class="movetext"><strong></strong><small></small></span>';
+    button.querySelector('strong').textContent=action.name;
+    button.querySelector('small').textContent=tactical?'战术 · 重放':'技能 · 重放';
+    let stop;
+    button.onclick=()=>{stop?.(); stop=window.EchoEffects.play(button.querySelector('.field-fx'),action.id,{duration:900});};
+    list.append(button);
+  }
+</script></body></html>

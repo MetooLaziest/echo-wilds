@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { analyzeCommand, estimateDb, recordCommand, similarity } from "../web/voice.mjs";
+import { analyzeCommand, estimateDb, recordCommand, segmentSpeech, similarity } from "../web/voice.mjs";
 
 const tones = [320, 960, 1600];
 function syllables({ frequencies = tones, gain = 0.08, speed = 1, sampleRate = 48000, lead = 0.13 } = {}) {
@@ -77,4 +77,52 @@ test("microphone resources are released if consent arrives after cancellation", 
   consent({ getTracks: () => [{ stop: () => stopped++ }] });
   await Promise.resolve();
   assert.equal(stopped, 1);
+});
+
+test("continuous input yields two separate phrases, and silence does not count", () => {
+  const sr = 48000;
+  const phrases = [], misses = [];
+  const accept = segmentSpeech(sr, {
+    onAudio: input => phrases.push(analyzeCommand(input, sr)),
+    onMiss: message => misses.push(message),
+  });
+  const feed = data => {
+    for (let i = 0; i < data.length; i += 1024) accept(data.subarray(i, i + 1024));
+  };
+  const silence = new Float32Array(sr);
+  feed(silence);
+  feed(syllables());
+  feed(silence);
+  feed(syllables({ gain: 0.04, speed: 1.1 }));
+  feed(silence);
+  assert.equal(phrases.length, 2);
+  assert.ok(similarity(phrases[0].sample, phrases[1].sample) >= 0.83);
+  assert.deepEqual(misses, []);
+});
+
+test("short clicks and sustained sound do not repeatedly use up attempts", () => {
+  const sr = 48000;
+  const utterances = [], misses = [];
+  const accept = segmentSpeech(sr, { onAudio: pcm => utterances.push(pcm), onMiss: text => misses.push(text) });
+  const feed = (amplitude, blocks) => {
+    for (let i = 0; i < blocks; i++) accept(new Float32Array(1024).fill(amplitude));
+  };
+  feed(0.1, 1); feed(0, 24);
+  feed(0.15, 750); feed(0, 24);
+  assert.equal(utterances.length, 0);
+  assert.equal(misses.length, 2);
+  feed(0.1, 40); feed(0, 24);
+  assert.equal(utterances.length, 1);
+});
+
+test("listener can re-arm in a room with steady background noise", () => {
+  const completed = [], missed = [];
+  const accept = segmentSpeech(48000, { onAudio: pcm => completed.push(pcm), onMiss: text => missed.push(text) });
+  const background = new Float32Array(1024).fill(0.008);
+  for (let i = 0; i < 350; i++) accept(background);
+  assert.equal(completed.length, 0);
+  assert.equal(missed.length, 1);
+  for (let i = 0; i < 25; i++) accept(new Float32Array(1024).fill(0.12));
+  for (let i = 0; i < 25; i++) accept(background);
+  assert.equal(completed.length, 1);
 });

@@ -26,7 +26,9 @@ async function battleSnapshot(state) {
     fighter(currentMonster(state), battle.hp, battle.maxHp),
     fighter(battle.enemy, battle.enemyHp, battle.enemy.maxHp)
   ]);
-  return {player, enemy, kind:battle.kind, status:battle.status, turn:battle.turn, message:battle.log.at(-1)};
+  return {player, enemy, playerSkills:[...currentMonster(state).skills],
+    lastAction:battle.lastAction ?? null, kind:battle.kind, status:battle.status,
+    turn:battle.turn, message:battle.log.at(-1)};
 }
 
 async function post(action, payload) {
